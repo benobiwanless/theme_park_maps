@@ -493,6 +493,49 @@ try {
 }
 
 let markerLayer = L.layerGroup().addTo(map);
+const mappedPins = new Map();
+const pendingPins = new Map();
+const status = document.createElement('div');
+status.style.cssText = 'position:fixed;top: auto;bottom:60px;left:12px;z-index:900;background:white;color:#334155;padding:5px 9px;border-radius:8px;font-size:12px;max-width:70%;pointer-events:none';
+document.body.appendChild(status);
+const normalize = s => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g,'');
+function allPins(key) {
+ const original = parks[key].pins;
+ const extra = mappedPins.get(key) || [];
+ return [...original, ...extra.filter(p => !original.some(q => normalize(q.title) === normalize(p.title) || (q.cat === p.cat && map.distance(q.coords,p.coords)<75 && (normalize(q.title).includes(normalize(p.title)) || normalize(p.title).includes(normalize(q.title))))))];
+}
+function escapeHTML(s) { return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+async function loadMappedPins(key) {
+ if (mappedPins.has(key) || pendingPins.has(key)) return;
+ const park = parks[key];
+ const job = (async () => {
+  const [lat,lon] = park.coords;
+  const radius = key === 'ak' ? 1300 : key === 'epcot' ? 1050 : park.type === 'water' ? 500 : 850;
+  const around = `(around:${radius},${lat},${lon})`;
+  const query = `[out:json][timeout:20];(nwr["name"]["attraction"]${around};nwr["name"]["tourism"="attraction"]${around};nwr["name"]["leisure"="water_slide"]${around};);out center;`;
+  const response = await fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(query),{signal:AbortSignal.timeout(30000)});
+  if(!response.ok) throw Error('Attraction service '+response.status);
+  const data = await response.json();
+  if(data.remark) throw Error(data.remark);
+  const pins=[];
+  for(const e of data.elements || []) {
+   const t=e.tags||{}, pos=e.center||e, name=t['name:en']||t.name;
+   if(!name || !Number.isFinite(pos.lat)||!Number.isFinite(pos.lon))continue;
+   const a=(t.attraction||'').toLowerCase();
+   const slide=t.leisure==='water_slide'||/water_slide|waterslide|water_coaster|lazy_river|wave_pool/.test(a)||/water slide|lazy river|wave pool/i.test(name);
+   const ride= /^(roller_coaster|amusement_ride|dark_ride|carousel|ferris_wheel|train|boat_ride|bumper_car|drop_tower|swing_ride|log_flume|water_ride|motion_simulator|ride|river_rafting|pendulum_ride|maze|monorail|tea_cups|swing_carousel)$/.test(a) || /roller coaster|merry.go.round|carousel|ferris wheel|dark ride|drop tower|log flume/i.test(name);
+   if(!slide&&!ride)continue;
+   const cat=slide?'slide':'ride';
+   if(pins.some(p=>normalize(p.title)===normalize(name)&&map.distance(p.coords,[pos.lat,pos.lon])<150))continue;
+   pins.push({title:name,cat,coords:[pos.lat,pos.lon],note:'OpenStreetMap mapped attraction — location and operating status not independently verified.'});
+  }
+  mappedPins.set(key,pins);
+ })();
+ pendingPins.set(key,job);
+ try { await job; } catch(e) { console.warn(e); mappedPins.set(key, null); }
+ finally { pendingPins.delete(key); if(currentPark===key)renderPins(false); }
+}
+
 const btnContainer = document.getElementById("park-buttons");
 
 function buildParkButtons() {
@@ -518,12 +561,16 @@ const park = parks[currentPark];
 if (flyToPark) map.flyTo(park.coords, park.zoom, { duration: 0.9 });
 markerLayer.clearLayers();
 
-const filtered = park.pins.filter(p => {
+const filtered = allPins(currentPark).filter(p => {
 const matchesCat = currentCat !== "none" && (currentCat === "all" || p.cat === currentCat);
 const matchesSearch = p.title.toLowerCase().includes(searchQuery) || p.note.toLowerCase().includes(searchQuery);
 return matchesCat && matchesSearch;
 });
 
+const wantsLive = currentCat === 'all' || currentCat === 'ride' || currentCat === 'slide';
+status.style.display = currentCat === 'none' ? 'none' : 'block';
+status.textContent = `${filtered.length} markers` + (wantsLive ? (pendingPins.has(currentPark) || !mappedPins.has(currentPark) ? ' • Loading mapped rides…' : mappedPins.get(currentPark) === null ? ' • Live data unavailable; saved pins only' : ' • Saved + mapped attractions') : '');
+if(wantsLive && !mappedPins.has(currentPark) && !pendingPins.has(currentPark)) loadMappedPins(currentPark);
 filtered.forEach(p => {
 const customIcon = L.divIcon({
 className: "",
@@ -534,7 +581,7 @@ popupAnchor: [0, -16]
 });
 L.marker(p.coords, { icon: customIcon })
 .addTo(markerLayer)
-.bindPopup(`<strong>${p.title}</strong><br><span style="color:#475569">${p.note}</span>`);
+.bindPopup(`<strong>${escapeHTML(p.title)}</strong><br><span style="color:#475569">${escapeHTML(p.note)}</span>`);
 });
 }
 
@@ -614,10 +661,10 @@ renderPins(false);
 document.getElementById("search-input").addEventListener("input", (e) => {
 searchQuery = e.target.value.toLowerCase().trim();
 if (searchQuery.length >= 2) {
-const currentMatch = parks[currentPark].pins.some(p => p.title.toLowerCase().includes(searchQuery));
+const currentMatch = allPins(currentPark).some(p => p.title.toLowerCase().includes(searchQuery));
 if (!currentMatch) {
 for (const [key, park] of Object.entries(parks)) {
-if (park.pins.some(p => p.title.toLowerCase().includes(searchQuery)) || park.name.toLowerCase().includes(searchQuery)) {
+if (allPins(key).some(p => p.title.toLowerCase().includes(searchQuery)) || park.name.toLowerCase().includes(searchQuery)) {
 currentRegion = "all";
 currentType = "all";
 document.querySelectorAll(".region-btn").forEach(b => b.classList.toggle("active", b.dataset.region === "all"));

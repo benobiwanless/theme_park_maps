@@ -99,6 +99,7 @@ h1 { font-size: 0.95rem; margin: 0 2px; font-weight: 700; letter-spacing: -0.2px
 
 <div class="filter-bar" id="filter-bar">
 <button class="filter-pill active" data-cat="all">All</button>
+<button class="filter-pill" data-cat="none">None</button>
 <button class="filter-pill" data-cat="ride">🎢 Rides</button>
 <button class="filter-pill" data-cat="slide">🌊 Slides</button>
 <button class="filter-pill" data-cat="snack">🥨 Snacks</button>
@@ -518,7 +519,7 @@ if (flyToPark) map.flyTo(park.coords, park.zoom, { duration: 0.9 });
 markerLayer.clearLayers();
 
 const filtered = park.pins.filter(p => {
-const matchesCat = currentCat === "all" || p.cat === currentCat;
+const matchesCat = currentCat !== "none" && (currentCat === "all" || p.cat === currentCat);
 const matchesSearch = p.title.toLowerCase().includes(searchQuery) || p.note.toLowerCase().includes(searchQuery);
 return matchesCat && matchesSearch;
 });

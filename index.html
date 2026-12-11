@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Global Disney & Theme Park Maps</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; background: #0f172a; }
+
+/* Top Header & Controls */
+header { background: #1a237e; color: white; padding: 10px 12px 9px; z-index: 1000; box-shadow: 0 2px 10px rgba(0,0,0,0.3); }
+.header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; }
+h1 { font-size: 0.95rem; margin: 0 2px; font-weight: 700; letter-spacing: -0.2px; }
+
+/* Park Type Switcher */
+.type-toggle { display: flex; background: rgba(0,0,0,0.28); border-radius: 14px; padding: 2px; }
+.type-btn { background: transparent; color: #cbd5e1; border: none; padding: 4px 8px; border-radius: 12px; font-size: 0.72rem; font-weight: 600; cursor: pointer; }
+.type-btn.active { background: #ffffff; color: #1a237e; }
+
+/* Region Filter Row */
+.region-row { display: flex; gap: 5px; margin-bottom: 7px; overflow-x: auto; scrollbar-width: none; }
+.region-row::-webkit-scrollbar { display: none; }
+.region-btn { background: rgba(255,255,255,0.14); color: #e2e8f0; border: none; padding: 4px 10px; border-radius: 10px; font-size: 0.74rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.region-btn.active { background: #38bdf8; color: #0f172a; }
+
+/* Search Bar */
+.search-box { position: relative; margin-bottom: 8px; }
+.search-box input { width: 100%; padding: 8px 14px 8px 34px; border-radius: 11px; border: none; font-size: 16px; outline: none; background: #ffffff; color: #111; }
+.search-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); font-size: 13px; color: #64748b; }
+
+/* Horizontal Park Selector */
+.park-scroll { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.park-scroll::-webkit-scrollbar { display: none; }
+.park-btn { background: #3949ab; color: white; border: none; padding: 6px 12px; border-radius: 20px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; cursor: pointer; flex-shrink: 0; transition: 0.15s; }
+.park-btn.water { background: #0284c7; }
+.park-btn.active { background: #ffb300; color: #111; }
+
+/* Map Container */
+#map { flex: 1; width: 100%; z-index: 1; }
+
+/* GPS Locate Button */
+.gps-btn { position: fixed; bottom: 72px; right: 12px; z-index: 1000; background: #ffffff; color: #1a237e; border: 1px solid #cbd5e1; width: 44px; height: 44px; border-radius: 50%; font-size: 19px; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0,0,0,0.25); cursor: pointer; }
+.gps-btn.tracking { background: #2563eb; color: #ffffff; border-color: #2563eb; }
+
+/* Pulsing User GPS Dot */
+.user-gps-dot { width: 18px; height: 18px; background: #2563eb; border: 3px solid #ffffff; border-radius: 50%; box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.3); animation: pulse 2s infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.55); } 70% { box-shadow: 0 0 0 14px rgba(37, 99, 235, 0); } 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); } }
+
+/* Bottom Floating Category Bar */
+.filter-bar { position: fixed; bottom: 20px; left: 0; right: 0; display: flex; justify-content: center; gap: 7px; padding: 0 10px; z-index: 1000; overflow-x: auto; scrollbar-width: none; }
+.filter-bar::-webkit-scrollbar { display: none; }
+.filter-pill { background: rgba(255, 255, 255, 0.96); color: #1e293b; border: 1px solid #cbd5e1; padding: 7px 12px; border-radius: 24px; font-size: 0.78rem; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,0.18); white-space: nowrap; cursor: pointer; }
+.filter-pill.active { background: #1a237e; color: #ffffff; border-color: #1a237e; }
+
+/* Custom Marker Pins */
+.custom-pin { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; color: white; font-size: 15px; border: 2.5px solid white; box-shadow: 0 3px 8px rgba(0,0,0,0.35); }
+.pin-ride { background: #2563eb; }
+.pin-slide { background: #0891b2; }
+.pin-snack { background: #ea580c; }
+.pin-photo { background: #9333ea; }
+.leaflet-popup-content-wrapper { border-radius: 12px; }
+.leaflet-popup-content { margin: 12px 14px; font-size: 0.88rem; line-height: 1.4; }
+</style>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+</head>
+<body>
+
+<header>
+<div class="header-top">
+<h1>🏰 Global Park Maps</h1>
+<div class="type-toggle">
+<button class="type-btn active" data-type="all">All</button>
+<button class="type-btn" data-type="theme">Theme</button>
+<button class="type-btn" data-type="water">🌊 Water</button>
+</div>
+</div>
+
+<div class="region-row">
+<button class="region-btn active" data-region="all">All (35)</button>
+<button class="region-btn" data-region="fl">🌴 Florida (17)</button>
+<button class="region-btn" data-region="ca">☀️ California (8)</button>
+<button class="region-btn" data-region="us">🏔️ TN & MN (4)</button>
+<button class="region-btn" data-region="intl">🌍 Global Disney (6)</button>
+</div>
+
+<div class="search-box">
+<span class="search-icon">🔍</span>
+<input type="text" id="search-input" placeholder="Search rides, snacks, or any park..." />
+</div>
+
+<div class="park-scroll" id="park-buttons"></div>
+</header>
+
+<div id="map"></div>
+
+<button class="gps-btn" id="gps-btn" title="Show My Live Location">📍</button>
+
+<div class="filter-bar" id="filter-bar">
+<button class="filter-pill active" data-cat="all">All</button>
+<button class="filter-pill" data-cat="ride">🎢 Rides</button>
+<button class="filter-pill" data-cat="slide">🌊 Slides</button>
+<button class="filter-pill" data-cat="snack">🥨 Snacks</button>
+<button class="filter-pill" data-cat="photo">📸 Photo</button>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
+<script>
+const parks = {
+/* --- FLORIDA (17) --- */
+mk: {
+name: "Magic Kingdom", region: "fl", type: "theme", coords: [28.4187, -81.5812], zoom: 16,
+pins: [
+{ title: "Cinderella Castle", cat: "photo", coords: [28.4194, -81.5812], note: "Iconic park centerpiece" },
+{ title: "TRON Lightcycle / Run", cat: "ride", coords: [28.4207, -81.5775], note: "High-speed Tomorrowland coaster" },
+{ title: "Space Mountain", cat: "ride", coords: [28.4191, -81.5772], note: "Classic indoor dark coaster" },
+{ title: "Seven Dwarfs Mine Train", cat: "ride", coords: [28.4205, -81.5801], note: "Fantasyland swinging family coaster" },
+{ title: "Haunted Mansion", cat: "ride", coords: [28.4202, -81.5829], note: "Liberty Square Doom Buggy tour" },
+{ title: "Pirates of the Caribbean", cat: "ride", coords: [28.4181, -81.5844], note: "Adventureland boat ride" },
+{ title: "Aloha Isle (Dole Whip)", cat: "snack", coords: [28.4184, -81.5835], note: "Classic pineapple soft-serve" },
+{ title: "Sleepy Hollow (Waffles)", cat: "snack", coords: [28.4193, -81.5822], note: "Fresh fruit & Nutella waffles" },
+{ title: "Casey's Corner", cat: "snack", coords: [28.4183, -81.5816], note: "Corn dog nuggets & Main Street views" },
+{ title: "Tangled Lanterns", cat: "photo", coords: [28.4201, -81.5819], note: "Best nighttime lantern photo spot" }
+]
+},
+epcot: {
+name: "EPCOT", region: "fl", type: "theme", coords: [28.3747, -81.5494], zoom: 16,
+pins: [
+{ title: "Spaceship Earth", cat: "photo", coords: [28.3753, -81.5494], note: "World Celebration icon" },
+{ title: "Guardians of the Galaxy: Cosmic Rewind", cat: "ride", coords: [28.3765, -81.5467], note: "Reverse-launch indoor coaster" },
+{ title: "Remy's Ratatouille Adventure", cat: "ride", coords: [28.3688, -81.5542], note: "France Pavilion trackless ride" },
+{ title: "Frozen Ever After", cat: "ride", coords: [28.3705, -81.5467], note: "Norway Pavilion boat ride" },
+{ title: "Soarin' Around the World", cat: "ride", coords: [28.3740, -81.5522], note: "The Land hang-gliding simulator" },
+{ title: "Les Halles Boulangerie", cat: "snack", coords: [28.3693, -81.5531], note: "French pastries & baguettes" },
+{ title: "Karamell-Küche", cat: "snack", coords: [28.3680, -81.5471], note: "Fresh Werther's caramel popcorn" },
+{ title: "World Showcase Lagoon", cat: "photo", coords: [28.3712, -81.5494], note: "Panoramic international pavilion views" }
+]
+},
+hs: {
+name: "Hollywood Studios", region: "fl", type: "theme", coords: [28.3575, -81.5583], zoom: 16,
+pins: [
+{ title: "Tower of Terror", cat: "ride", coords: [28.3598, -81.5600], note: "Sunset Boulevard drop tower" },
+{ title: "Star Wars: Rise of the Resistance", cat: "ride", coords: [28.3547, -81.5618], note: "Galaxy's Edge flagship attraction" },
+{ title: "Millennium Falcon: Smugglers Run", cat: "ride", coords: [28.3543, -81.5607], note: "Pilot the fastest hunk of junk in the galaxy" },
+{ title: "Slinky Dog Dash", cat: "ride", coords: [28.3563, -81.5628], note: "Toy Story Land family launch coaster" },
+{ title: "Millennium Falcon Photo Spot", cat: "photo", coords: [28.3544, -81.5605], note: "Black Spire Outpost docking bay" },
+{ title: "Ronto Roasters", cat: "snack", coords: [28.3548, -81.5609], note: "Famous Ronto Wraps" },
+{ title: "Woody's Lunch Box", cat: "snack", coords: [28.3560, -81.5623], note: "Totchos & Lunch Box Tarts" }
+]
+},
+ak: {
+name: "Animal Kingdom", region: "fl", type: "theme", coords: [28.3553, -81.5901], zoom: 16,
+pins: [
+{ title: "Tree of Life", cat: "photo", coords: [28.3573, -81.5906], note: "Discovery Island centerpiece" },
+{ title: "Avatar Flight of Passage", cat: "ride", coords: [28.3556, -81.5924], note: "3D banshee flight simulator" },
+{ title: "Expedition Everest", cat: "ride", coords: [28.3587, -81.5867], note: "Backward mountain coaster" },
+{ title: "Kilimanjaro Safaris", cat: "ride", coords: [28.3598, -81.5925], note: "Open-air African savanna expedition" },
+{ title: "Pongu Pongu (Night Blossom)", cat: "snack", coords: [28.3554, -81.5919], note: "Pandora frozen slush drink" },
+{ title: "Satu'li Canteen", cat: "snack", coords: [28.3552, -81.5921], note: "Cheeseburger pods & grain bowls" },
+{ title: "Pandora Floating Mountains", cat: "photo", coords: [28.3551, -81.5915], note: "Waterfalls & bioluminescent paths" }
+]
+},
+epic: {
+name: "Epic Universe", region: "fl", type: "theme", coords: [28.4414, -81.4481], zoom: 16,
+pins: [
+{ title: "Chronos Portal & Celestial Park", cat: "photo", coords: [28.4414, -81.4481], note: "Grand entrance & fountains" },
+{ title: "Stardust Racers", cat: "ride", coords: [28.4425, -81.4465], note: "Dual-launch racing coaster" },
+{ title: "Mario Kart: Bowser's Challenge", cat: "ride", coords: [28.4402, -81.4498], note: "Super Nintendo World AR ride" },
+{ title: "Monsters Unchained", cat: "ride", coords: [28.4430, -81.4495], note: "Dark Universe Frankenstein attraction" },
+{ title: "Harry Potter and the Battle at the Ministry", cat: "ride", coords: [28.4395, -81.4472], note: "1920s Paris & British Ministry ride" },
+{ title: "Toadstool Cafe", cat: "snack", coords: [28.4398, -81.4492], note: "Mario-themed dining" }
+]
+},
+usf: {
+name: "Universal Studios FL", region: "fl", type: "theme", coords: [28.4743, -81.4678], zoom: 16,
+pins: [
+{ title: "Revenge of the Mummy", cat: "ride", coords: [28.4748, -81.4689], note: "Indoor dark-ride coaster" },
+{ title: "Harry Potter and the Escape from Gringotts", cat: "ride", coords: [28.4797, -81.4699], note: "Diagon Alley coaster" },
+{ title: "E.T. Adventure", cat: "ride", coords: [28.4765, -81.4660], note: "Classic flying bicycle dark ride" },
+{ title: "Fire-Breathing Dragon", cat: "photo", coords: [28.4796, -81.4698], note: "Atop Gringotts Bank" },
+{ title: "Florean Fortescue's Ice-Cream", cat: "snack", coords: [28.4794, -81.4694], note: "Butterbeer soft-serve" },
+{ title: "Lard Lad Donuts (Big Pink)", cat: "snack", coords: [28.4782, -81.4668], note: "Giant Springfield pink donut" }
+]
+},
+ioa: {
+name: "Islands of Adventure", region: "fl", type: "theme", coords: [28.4717, -81.4715], zoom: 16,
+pins: [
+{ title: "Jurassic World VelociCoaster", cat: "ride", coords: [28.4712, -81.4728], note: "155-foot launch coaster" },
+{ title: "Hagrid's Magical Creatures Motorbike", cat: "ride", coords: [28.4725, -81.4742], note: "Hogsmeade story coaster" },
+{ title: "The Incredible Hulk Coaster", cat: "ride", coords: [28.4706, -81.4695], note: "Zero-G roll launch coaster" },
+{ title: "The Amazing Adventures of Spider-Man", cat: "ride", coords: [28.4703, -81.4704], note: "3D Marvel motion simulator" },
+{ title: "Hogwarts Castle Bridge", cat: "photo", coords: [28.4727, -81.4731], note: "Best castle reflection view" },
+{ title: "Three Broomsticks", cat: "snack", coords: [28.4722, -81.4725], note: "Frozen Butterbeer & pub fare" },
+{ title: "Green Eggs and Ham Cafe", cat: "snack", coords: [28.4728, -81.4701], note: "Who Hash & Pizza Tots" }
+]
+},
+volcano: {
+name: "Volcano Bay", region: "fl", type: "water", coords: [28.4622, -81.4706], zoom: 17,
+pins: [
+{ title: "Krakatau Aqua Coaster", cat: "slide", coords: [28.4624, -81.4703], note: "4-person water coaster through the volcano" },
+{ title: "Ko'okiri Body Plunge", cat: "slide", coords: [28.4623, -81.4706], note: "125-foot drop slide through Krakatau" },
+{ title: "TeAwa The Fearless River", cat: "slide", coords: [28.4619, -81.4701], note: "Fast-paced action river" },
+{ title: "Waturi Beach & Volcano", cat: "photo", coords: [28.4616, -81.4708], note: "Wave pool overlooking the 200-ft volcano" },
+{ title: "Kohola Reef Restaurant", cat: "snack", coords: [28.4612, -81.4712], note: "Waturi Fusion Ice Cream" }
+]
+},
+typhoon: {
+name: "Typhoon Lagoon", region: "fl", type: "water", coords: [28.3653, -81.5293], zoom: 17,
+pins: [
+{ title: "Crush 'n' Gusher", cat: "slide", coords: [28.3646, -81.5284], note: "3-chute water roller coaster" },
+{ title: "Typhoon Lagoon Surf Pool", cat: "slide", coords: [28.3656, -81.5295], note: "6-foot wave pool" },
+{ title: "Castaway Creek", cat: "slide", coords: [28.3650, -81.5290], note: "2,000-foot lazy river" },
+{ title: "Miss Tilly on Mount Mayday", cat: "photo", coords: [28.3663, -81.5298], note: "Iconic shrimp boat atop the mountain" },
+{ title: "Happy Landings Ice Cream", cat: "snack", coords: [28.3651, -81.5301], note: "Famous Sand Pail Sundae" }
+]
+},
+blizzard: {
+name: "Blizzard Beach", region: "fl", type: "water", coords: [28.3522, -81.5762], zoom: 17,
+pins: [
+{ title: "Summit Plummet", cat: "slide", coords: [28.3532, -81.5765], note: "120-foot near-vertical ski-jump slide" },
+{ title: "Teamboat Springs", cat: "slide", coords: [28.3529, -81.5756], note: "1,200-foot family whitewater raft ride" },
+{ title: "Mount Gushmore Chairlift", cat: "photo", coords: [28.3524, -81.5760], note: "Ski-resort themed summit views" },
+{ title: "Mini Donuts by Joffrey's", cat: "snack", coords: [28.3516, -81.5758], note: "Hot mini donuts with dipping sauces" }
+]
+},
+aquatica: {
+name: "Aquatica Orlando", region: "fl", type: "water", coords: [28.4158, -81.4561], zoom: 17,
+pins: [
+{ title: "Reef Plunge", cat: "slide", coords: [28.4162, -81.4555], note: "Slide through underwater dolphin habitat" },
+{ title: "Riptide Race", cat: "slide", coords: [28.4151, -81.4568], note: "Dueling raft racing slide" },
+{ title: "Cutback Cove Wave Pools", cat: "photo", coords: [28.4156, -81.4562], note: "Side-by-side giant wave pools" },
+{ title: "Banana Beach Cookout", cat: "snack", coords: [28.4154, -81.4553], note: "All-day BBQ & poolside snacks" }
+]
+},
+islandh2o: {
+name: "Island H2O", region: "fl", type: "water", coords: [28.3389, -81.6138], zoom: 17,
+pins: [
+{ title: "Follow Me Falls", cat: "slide", coords: [28.3393, -81.6135], note: "Drop-slide & boomerang wall" },
+{ title: "Hashtag Heights", cat: "slide", coords: [28.3395, -81.6141], note: "Family tube slide with lights & music" },
+{ title: "Live! Lagoon Wave Pool", cat: "photo", coords: [28.3387, -81.6139], note: "Giant LED screen & DJ stage" },
+{ title: "Megabytes", cat: "snack", coords: [28.3385, -81.6134], note: "Burgers, flatbreads & frozen drinks" }
+]
+},
+seaworld: {
+name: "SeaWorld Orlando", region: "fl", type: "theme", coords: [28.4112, -81.4612], zoom: 16,
+pins: [
+{ title: "Mako", cat: "ride", coords: [28.4095, -81.4602], note: "200-foot hypercoaster" },
+{ title: "Pipeline: The Surf Coaster", cat: "ride", coords: [28.4126, -81.4605], note: "Stand-up surf coaster" },
+{ title: "Manta", cat: "ride", coords: [28.4122, -81.4622], note: "Face-down flying coaster" },
+{ title: "Flamingo Paddle Boats", cat: "photo", coords: [28.4114, -81.4618], note: "Central lagoon views" },
+{ title: "Shark's Underwater Grill", cat: "snack", coords: [28.4099, -81.4615], note: "Dine beside shark tanks" }
+]
+},
+legoland: {
+name: "LEGOLAND Florida", region: "fl", type: "theme", coords: [27.9889, -81.6913], zoom: 16,
+pins: [
+{ title: "Coastersaurus", cat: "ride", coords: [27.9896, -81.6895], note: "Classic wooden coaster" },
+{ title: "The Dragon", cat: "ride", coords: [27.9875, -81.6908], note: "LEGO Kingdoms indoor/outdoor ride" },
+{ title: "Miniland USA", cat: "photo", coords: [27.9888, -81.6915], note: "Detailed LEGO cityscapes" },
+{ title: "Granny's Apple Fries", cat: "snack", coords: [27.9882, -81.6910], note: "Warm cinnamon-sugar apple fries" }
+]
+},
+legowater: {
+name: "LEGOLAND Water Park", region: "fl", type: "water", coords: [27.9862, -81.6906], zoom: 17,
+pins: [
+{ title: "Build-A-Raft River", cat: "slide", coords: [27.9863, -81.6905], note: "Lazy river with floating LEGO bricks" },
+{ title: "Joker Soaker", cat: "slide", coords: [27.9860, -81.6908], note: "Interactive water playground" },
+{ title: "LEGO Wave Pool", cat: "photo", coords: [27.9865, -81.6909], note: "Giant LEGO surfer statues" },
+{ title: "Beach-n-Brick Grill", cat: "snack", coords: [27.9861, -81.6902], note: "Poolside tacos & burgers" }
+]
+},
+peppa: {
+name: "Peppa Pig Theme Park", region: "fl", type: "theme", coords: [27.9912, -81.6924], zoom: 17,
+pins: [
+{ title: "Daddy Pig's Roller Coaster", cat: "ride", coords: [27.9915, -81.6922], note: "First family coaster" },
+{ title: "Muddy Puddles Splash Pad", cat: "slide", coords: [27.9912, -81.6923], note: "Fountains & water play area" },
+{ title: "Peppa's Treehouse", cat: "photo", coords: [27.9913, -81.6925], note: "Bright hillside landmark" },
+{ title: "Miss Rabbit's Diner", cat: "snack", coords: [27.9911, -81.6920], note: "Family meals & treats" }
+]
+},
+funspot: {
+name: "Fun Spot Kissimmee", region: "fl", type: "theme", coords: [28.3323, -81.5152], zoom: 17,
+pins: [
+{ title: "Mine Blower", cat: "ride", coords: [28.3326, -81.5156], note: "Inverting wooden coaster" },
+{ title: "SkyCoaster", cat: "ride", coords: [28.3320, -81.5149], note: "300-foot freefall swing" },
+{ title: "Old Town Ferris Wheel", cat: "photo", coords: [28.3318, -81.5145], note: "Retro neon night views" },
+{ title: "Funnel Cake Stand", cat: "snack", coords: [28.3322, -81.5151], note: "Powdered sugar funnel cakes" }
+]
+},
+
+/* --- CALIFORNIA (8) --- */
+dl: {
+name: "Disneyland Park", region: "ca", type: "theme", coords: [33.8121, -117.9190], zoom: 16,
+pins: [
+{ title: "Sleeping Beauty Castle", cat: "photo", coords: [33.8129, -117.9190], note: "Walt's original 1955 castle" },
+{ title: "Indiana Jones Adventure", cat: "ride", coords: [33.8114, -117.9204], note: "Temple of the Forbidden Eye" },
+{ title: "Matterhorn Bobsleds", cat: "ride", coords: [33.8133, -117.9178], note: "World's first tubular steel coaster" },
+{ title: "Star Wars: Rise of the Resistance", cat: "ride", coords: [33.8148, -117.9225], note: "Batuu West flagship attraction" },
+{ title: "Bengal Barbecue", cat: "snack", coords: [33.8116, -117.9201], note: "Famous Banyan Beef & Safari Skewers" },
+{ title: "Mint Julep Bar (Beignets)", cat: "snack", coords: [33.8112, -117.9214], note: "Mickey-shaped beignets in New Orleans Square" }
+]
+},
+dca: {
+name: "Disney California Adventure", region: "ca", type: "theme", coords: [33.8063, -117.9205], zoom: 16,
+pins: [
+{ title: "Radiator Springs Racers", cat: "ride", coords: [33.8054, -117.9189], note: "Cars Land slot-car desert race" },
+{ title: "Guardians of the Galaxy – Mission: BREAKOUT!", cat: "ride", coords: [33.8069, -117.9174], note: "Avengers Campus drop tower" },
+{ title: "Incredicoaster", cat: "ride", coords: [33.8044, -117.9212], note: "Pixar Pier high-speed launch coaster" },
+{ title: "Pixar Pal-A-Round & Pier", cat: "photo", coords: [33.8048, -117.9218], note: "Paradise Bay Ferris wheel view" },
+{ title: "Cozy Cone Motel", cat: "snack", coords: [33.8059, -117.9196], note: "Chili Cone Queso & churros" },
+{ title: "Pym Test Kitchen", cat: "snack", coords: [33.8066, -117.9182], note: "Giant pretzels & Ant-Man sized food" }
+]
+},
+ush: {
+name: "Universal Studios Hollywood", region: "ca", type: "theme", coords: [34.1381, -118.3534], zoom: 16,
+pins: [
+{ title: "World-Famous Studio Tour", cat: "ride", coords: [34.1385, -118.3522], note: "Working Hollywood backlot tram tour" },
+{ title: "Mario Kart: Bowser's Challenge", cat: "ride", coords: [34.1404, -118.3568], note: "Lower Lot Super Nintendo World" },
+{ title: "Jurassic World – The Ride", cat: "ride", coords: [34.1401, -118.3562], note: "84-foot Indominus rex river drop" },
+{ title: "Universal Globe Entrance", cat: "photo", coords: [34.1365, -118.3547], note: "Red carpet arrival fountain" },
+{ title: "Three Broomsticks (Hogsmeade)", cat: "snack", coords: [34.1377, -118.3530], note: "Butterbeer & Fish and Chips" }
+]
+},
+knotts: {
+name: "Knott's Berry Farm", region: "ca", type: "theme", coords: [33.8442, -118.0002], zoom: 16,
+pins: [
+{ title: "GhostRider", cat: "ride", coords: [33.8427, -118.0012], note: "118-foot classic wooden coaster" },
+{ title: "Xcelerator", cat: "ride", coords: [33.8453, -117.9985], note: "0-to-82 mph hydraulic launch coaster" },
+{ title: "Ghost Town Calico Mine", cat: "photo", coords: [33.8444, -118.0005], note: "Historic Old West town square" },
+{ title: "Mrs. Knott's Chicken Dinner", cat: "snack", coords: [33.8435, -117.9988], note: "Famous fried chicken & boysenberry pie" }
+]
+},
+sfmm: {
+name: "Six Flags Magic Mountain", region: "ca", type: "theme", coords: [34.4253, -118.5972], zoom: 16,
+pins: [
+{ title: "Twisted Colossus", cat: "ride", coords: [34.4232, -118.5955], note: "4-minute hybrid racing coaster" },
+{ title: "X2", cat: "ride", coords: [34.4265, -118.5995], note: "4D rotating-seat coaster" },
+{ title: "Sky Tower Plaza", cat: "photo", coords: [34.4252, -118.5975], note: "Central mountain landmark" },
+{ title: "Twisted Wich", cat: "snack", coords: [34.4241, -118.5964], note: "Loaded sandwiches & funnel cakes" }
+]
+},
+legoca: {
+name: "LEGOLAND California", region: "ca", type: "theme", coords: [33.1265, -117.3113], zoom: 16,
+pins: [
+{ title: "LEGO Technic Coaster", cat: "ride", coords: [33.1272, -117.3105], note: "High-drop wild mouse coaster" },
+{ title: "Emmet's Flying Adventure", cat: "ride", coords: [33.1258, -117.3122], note: "Triple-decker flying theater" },
+{ title: "Miniland New York & San Francisco", cat: "photo", coords: [33.1266, -117.3114], note: "Millions of LEGO bricks" },
+{ title: "Granny's Apple Fries", cat: "snack", coords: [33.1262, -117.3110], note: "Signature warm apple fries" }
+]
+},
+seaworldsd: {
+name: "SeaWorld San Diego", region: "ca", type: "theme", coords: [32.7648, -117.2265], zoom: 16,
+pins: [
+{ title: "Emperor", cat: "ride", coords: [32.7655, -117.2250], note: "California's tallest & fastest dive coaster" },
+{ title: "Manta", cat: "ride", coords: [32.7638, -117.2278], note: "Double-launch ray coaster" },
+{ title: "Skytower & Mission Bay", cat: "photo", coords: [32.7650, -117.2268], note: "320-foot coastal observation tower" },
+{ title: "Dine With Orcas", cat: "snack", coords: [32.7642, -117.2258], note: "Poolside buffet beside Orca Encounter" }
+]
+},
+soakcity: {
+name: "Knott's Soak City", region: "ca", type: "water", coords: [33.8458, -117.9972], zoom: 17,
+pins: [
+{ title: "Shore Break", cat: "slide", coords: [33.8461, -117.9970], note: "60-foot Aqua-Launch trapdoor slides" },
+{ title: "Sunset River", cat: "slide", coords: [33.8455, -117.9975], note: "1/3-mile lazy river" },
+{ title: "Tidal Wave Bay", cat: "photo", coords: [33.8459, -117.9974], note: "750,000-gallon wave pool" },
+{ title: "Longboard's Grill", cat: "snack", coords: [33.8456, -117.9968], note: "Burgers, wraps & boysenberry drinks" }
+]
+},
+
+/* --- TENNESSEE & MINNESOTA (4) --- */
+dollywood: {
+name: "Dollywood", region: "us", type: "theme", coords: [35.7951, -83.5313], zoom: 16,
+pins: [
+{ title: "Lightning Rod", cat: "ride", coords: [35.7955, -83.5322], note: "High-speed Smoky Mountain coaster" },
+{ title: "Wild Eagle", cat: "ride", coords: [35.7972, -83.5285], note: "America's first wing coaster" },
+{ title: "Big Bear Mountain", cat: "ride", coords: [35.7982, -83.5310], note: "3,990-foot Wildwood Grove family coaster" },
+{ title: "Dollywood Express & Water Wheel", cat: "photo", coords: [35.7945, -83.5305], note: "Authentic steam train & Craftsman's Valley mill" },
+{ title: "The Grist Mill (Cinnamon Bread)", cat: "snack", coords: [35.7958, -83.5295], note: "World-famous warm cinnamon bread" },
+{ title: "Aunt Granny's Restaurant", cat: "snack", coords: [35.7948, -83.5312], note: "Southern fried chicken & family-style platters" }
+]
+},
+splashcountry: {
+name: "Dollywood's Splash Country", region: "us", type: "water", coords: [35.8089, -83.5345], zoom: 17,
+pins: [
+{ title: "RiverRush", cat: "slide", coords: [35.8092, -83.5342], note: "Tennessee's first water coaster" },
+{ title: "Fire Tower Falls", cat: "slide", coords: [35.8085, -83.5350], note: "Twin 70-foot freefall speed slides" },
+{ title: "Mountain Waves Pool", cat: "photo", coords: [35.8088, -83.5346], note: "25,000-sq-ft wave pool in the Smokies" },
+{ title: "Campsite Grill", cat: "snack", coords: [35.8090, -83.5340], note: "Smoky Mountain burgers, tenders & funnel cakes" }
+]
+},
+valleyfair: {
+name: "Valleyfair (MN)", region: "us", type: "theme", coords: [44.7987, -93.4534], zoom: 16,
+pins: [
+{ title: "Wild Thing", cat: "ride", coords: [44.8005, -93.4512], note: "207-foot hypercoaster along the Minnesota River" },
+{ title: "Renegade", cat: "ride", coords: [44.7975, -93.4565], note: "Twisting GCI wooden coaster" },
+{ title: "Steel Venom", cat: "ride", coords: [44.7982, -93.4550], note: "Impulse launch coaster with vertical holding brake" },
+{ title: "Soak City Waterpark & Ferris Wheel", cat: "photo", coords: [44.7988, -93.4538], note: "Classic midway wheel & splash zone" },
+{ title: "Beach Bites & Cheese Curds", cat: "snack", coords: [44.7991, -93.4525], note: "Minnesota fried cheese curds & mini donuts" }
+]
+},
+nickuniverse: {
+name: "Nickelodeon Universe (MOA)", region: "us", type: "theme", coords: [44.8542, -93.2422], zoom: 18,
+pins: [
+{ title: "SpongeBob Rock Bottom Plunge", cat: "ride", coords: [44.8540, -93.2426], note: "97-degree beyond-vertical indoor coaster" },
+{ title: "TMNT Shell Shock", cat: "ride", coords: [44.8544, -93.2420], note: "Interactive 70-foot spinning flying ride" },
+{ title: "FlyOver America", cat: "ride", coords: [44.8537, -93.2428], note: "4D aerial flight simulator at Mall of America" },
+{ title: "Paul Bunyan Log Chute & Atrium", cat: "photo", coords: [44.8545, -93.2418], note: "7-acre indoor glass-skylight theme park" },
+{ title: "Coaster Café & Grub", cat: "snack", coords: [44.8543, -93.2424], note: "Indoor park snacks, pretzels & treats" }
+]
+},
+
+/* --- GLOBAL DISNEY PARKS (6) --- */
+dlp: {
+name: "Disneyland Paris", region: "intl", type: "theme", coords: [48.8722, 2.7758], zoom: 16,
+pins: [
+{ title: "Le Château de la Belle au Bois Dormant", cat: "photo", coords: [48.8726, 2.7758], note: "Pink castle with dragon lair underneath" },
+{ title: "Big Thunder Mountain", cat: "ride", coords: [48.8712, 2.7725], note: "Island mine train coaster" },
+{ title: "Star Wars Hyperspace Mountain", cat: "ride", coords: [48.8738, 2.7788], note: "High-speed inverting indoor coaster" },
+{ title: "Walt's – An American Restaurant", cat: "snack", coords: [48.8705, 2.7768], note: "Main Street U.S.A. fine dining" }
+]
+},
+wds: {
+name: "Walt Disney Studios Paris", region: "intl", type: "theme", coords: [48.8675, 2.7790], zoom: 16,
+pins: [
+{ title: "Avengers Assemble: Flight Force", cat: "ride", coords: [48.8662, 2.7765], note: "Iron Man & Captain Marvel launch coaster" },
+{ title: "Crush's Coaster", cat: "ride", coords: [48.8678, 2.7805], note: "Spinning Finding Nemo dark coaster" },
+{ title: "La Place de Rémy", cat: "photo", coords: [48.8668, 2.7812], note: "Parisian square & Ratatouille fountain" },
+{ title: "Bistrot Chez Rémy", cat: "snack", coords: [48.8666, 2.7816], note: "Oversized rat-sized dining room" }
+]
+},
+hkdl: {
+name: "Hong Kong Disneyland", region: "intl", type: "theme", coords: [22.3130, 114.0413], zoom: 16,
+pins: [
+{ title: "Castle of Magical Dreams", cat: "photo", coords: [22.3133, 114.0413], note: "Tribute to 13 Disney princesses & queens" },
+{ title: "Mystic Manor", cat: "ride", coords: [22.3118, 114.0392], note: "Trackless musical museum adventure" },
+{ title: "World of Frozen (Frozen Ever After)", cat: "ride", coords: [22.3152, 114.0422], note: "First Frozen-themed land in the world" },
+{ title: "Golden Crocus Inn", cat: "snack", coords: [22.3150, 114.0418], note: "Arendelle Nordic specialties" }
+]
+},
+shdl: {
+name: "Shanghai Disneyland", region: "intl", type: "theme", coords: [31.1434, 121.6580], zoom: 16,
+pins: [
+{ title: "Enchanted Storybook Castle", cat: "photo", coords: [31.1442, 121.6580], note: "Largest Disney castle in the world" },
+{ title: "Pirates of the Caribbean: Battle for Sunken Treasure", cat: "ride", coords: [31.1455, 121.6608], note: "Magnetic boat system & giant screens" },
+{ title: "Zootopia: Hot Pursuit", cat: "ride", coords: [31.1462, 121.6592], note: "Trackless Zootopia police chase" },
+{ title: "Jumbeaux's Cafe", cat: "snack", coords: [31.1460, 121.6588], note: "Giant Pawpsicles & Zootopia treats" }
+]
+},
+tdl: {
+name: "Tokyo Disneyland", region: "intl", type: "theme", coords: [35.6329, 139.8804], zoom: 16,
+pins: [
+{ title: "Enchanted Tale of Beauty and the Beast", cat: "ride", coords: [35.6345, 139.8822], note: "Dancing teacup trackless dark ride" },
+{ title: "Pooh's Hunny Hunt", cat: "ride", coords: [35.6338, 139.8812], note: "Original trackless hunny pot ride" },
+{ title: "Cinderella Castle (Tokyo)", cat: "photo", coords: [35.6329, 139.8804], note: "World Bazaar hub view" },
+{ title: "La Taverne de Gaston", cat: "snack", coords: [35.6348, 139.8825], note: "French toast sandwiches & berry cheers" }
+]
+},
+tds: {
+name: "Tokyo DisneySea", region: "intl", type: "theme", coords: [35.6267, 139.8851], zoom: 16,
+pins: [
+{ title: "Journey to the Center of the Earth", cat: "ride", coords: [35.6268, 139.8852], note: "High-speed thrill ride inside Mount Prometheus" },
+{ title: "Fantasy Springs (Peter Pan & Tangled)", cat: "ride", coords: [35.6295, 139.8895], note: "Newest port of call" },
+{ title: "Mount Prometheus & Mediterranean Harbor", cat: "photo", coords: [35.6262, 139.8842], note: "Active volcano & Venetian canals" },
+{ title: "Gyoza Sausage Bun (Nautilus Galley)", cat: "snack", coords: [35.6271, 139.8848], note: "Iconic Mysterious Island savory snack" }
+]
+}
+};
+
+const icons = { ride: "🎢", slide: "🌊", snack: "🥨", photo: "📸" };
+let currentPark = "mk";
+let currentRegion = "all";
+let currentType = "all";
+let currentCat = "all";
+let searchQuery = "";
+
+if (typeof L === "undefined") {
+  document.getElementById("map").innerHTML = '<p style="color:white;text-align:center;padding:24px">Map library could not load. Check your internet connection and refresh.</p>';
+  throw new Error("Leaflet failed to load");
+}
+const map = L.map("map", { zoomControl: false }).setView(parks.mk.coords, parks.mk.zoom);
+L.control.zoom({ position: "bottomright" }).addTo(map);
+try {
+  const base = L.maplibreGL({ style: "https://tiles.openfreemap.org/styles/liberty", attribution: '&copy; <a href="https://openfreemap.org/">OpenFreeMap</a> &copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>' }).addTo(map);
+} catch (error) {
+  console.error("Basemap initialization failed", error);
+  const notice = L.control({position: "topleft"});
+  notice.onAdd = () => { const el = L.DomUtil.create("div"); el.style.cssText = "background:white;padding:10px;border-radius:8px"; el.textContent = "Map background unavailable. Try Chrome or Edge with hardware acceleration enabled."; return el; };
+  notice.addTo(map);
+}
+
+let markerLayer = L.layerGroup().addTo(map);
+const btnContainer = document.getElementById("park-buttons");
+
+function buildParkButtons() {
+btnContainer.innerHTML = "";
+Object.entries(parks).forEach(([key, park]) => {
+if (currentRegion !== "all" && park.region !== currentRegion) return;
+if (currentType !== "all" && park.type !== currentType) return;
+const btn = document.createElement("button");
+btn.className = `park-btn ${park.type === "water" ? "water" : ""} ${key === currentPark ? "active" : ""}`;
+btn.textContent = (park.type === "water" ? "🌊 " : "") + park.name;
+btn.dataset.key = key;
+btn.onclick = () => {
+currentPark = key;
+document.querySelectorAll(".park-btn").forEach(b => b.classList.toggle("active", b.dataset.key === key));
+renderPins(true);
+};
+btnContainer.appendChild(btn);
+});
+}
+
+function renderPins(flyToPark = false) {
+const park = parks[currentPark];
+if (flyToPark) map.flyTo(park.coords, park.zoom, { duration: 0.9 });
+markerLayer.clearLayers();
+
+const filtered = park.pins.filter(p => {
+const matchesCat = currentCat === "all" || p.cat === currentCat;
+const matchesSearch = p.title.toLowerCase().includes(searchQuery) || p.note.toLowerCase().includes(searchQuery);
+return matchesCat && matchesSearch;
+});
+
+filtered.forEach(p => {
+const customIcon = L.divIcon({
+className: "",
+html: `<div class="custom-pin pin-${p.cat}">${icons[p.cat]}</div>`,
+iconSize: [32, 32],
+iconAnchor: [16, 16],
+popupAnchor: [0, -16]
+});
+L.marker(p.coords, { icon: customIcon })
+.addTo(markerLayer)
+.bindPopup(`<strong>${p.title}</strong><br><span style="color:#475569">${p.note}</span>`);
+});
+}
+
+// Live GPS Tracking ("My Location" Blue Dot)
+let userMarker = null;
+let accuracyCircle = null;
+let isTracking = false;
+const gpsBtn = document.getElementById("gps-btn");
+
+gpsBtn.onclick = () => {
+if (!isTracking) {
+gpsBtn.classList.add("tracking");
+isTracking = true;
+map.locate({ setView: true, maxZoom: 17, watch: true, enableHighAccuracy: true });
+} else {
+map.stopLocate();
+gpsBtn.classList.remove("tracking");
+isTracking = false;
+if (userMarker) { map.removeLayer(userMarker); userMarker = null; }
+if (accuracyCircle) { map.removeLayer(accuracyCircle); accuracyCircle = null; }
+}
+};
+
+map.on("locationfound", (e) => {
+if (!userMarker) {
+const gpsIcon = L.divIcon({ className: "", html: `<div class="user-gps-dot"></div>`, iconSize: [18, 18], iconAnchor: [9, 9] });
+userMarker = L.marker(e.latlng, { icon: gpsIcon }).addTo(map).bindPopup("📍 <strong>You are here</strong>");
+accuracyCircle = L.circle(e.latlng, { radius: e.accuracy, color: "#2563eb", fillColor: "#3b82f6", fillOpacity: 0.12, weight: 1 }).addTo(map);
+} else {
+userMarker.setLatLng(e.latlng);
+accuracyCircle.setLatLng(e.latlng).setRadius(e.accuracy);
+}
+});
+
+map.on("locationerror", () => {
+alert("Please allow Location Access in iPhone Safari settings to see your live walking dot.");
+gpsBtn.classList.remove("tracking");
+isTracking = false;
+});
+
+// Region Filter Buttons
+document.querySelectorAll(".region-btn").forEach(btn => {
+btn.onclick = () => {
+currentRegion = btn.dataset.region;
+document.querySelectorAll(".region-btn").forEach(b => b.classList.toggle("active", b.dataset.region === currentRegion));
+buildParkButtons();
+const firstVisible = btnContainer.querySelector(".park-btn");
+if (firstVisible && (parks[currentPark].region !== currentRegion && currentRegion !== "all")) {
+firstVisible.click();
+}
+};
+});
+
+// Top Theme vs. Water Filter
+document.querySelectorAll(".type-btn").forEach(btn => {
+btn.onclick = () => {
+currentType = btn.dataset.type;
+document.querySelectorAll(".type-btn").forEach(b => b.classList.toggle("active", b.dataset.type === currentType));
+buildParkButtons();
+const firstVisible = btnContainer.querySelector(".park-btn");
+if (firstVisible && (parks[currentPark].type !== currentType && currentType !== "all")) {
+firstVisible.click();
+}
+};
+});
+
+// Bottom Category Filter Pills
+document.querySelectorAll(".filter-pill").forEach(pill => {
+pill.onclick = () => {
+currentCat = pill.dataset.cat;
+document.querySelectorAll(".filter-pill").forEach(p => p.classList.toggle("active", p.dataset.cat === currentCat));
+renderPins(false);
+};
+});
+
+// Live Cross-Park & Cross-Continent Search
+document.getElementById("search-input").addEventListener("input", (e) => {
+searchQuery = e.target.value.toLowerCase().trim();
+if (searchQuery.length >= 2) {
+const currentMatch = parks[currentPark].pins.some(p => p.title.toLowerCase().includes(searchQuery));
+if (!currentMatch) {
+for (const [key, park] of Object.entries(parks)) {
+if (park.pins.some(p => p.title.toLowerCase().includes(searchQuery)) || park.name.toLowerCase().includes(searchQuery)) {
+currentRegion = "all";
+currentType = "all";
+document.querySelectorAll(".region-btn").forEach(b => b.classList.toggle("active", b.dataset.region === "all"));
+document.querySelectorAll(".type-btn").forEach(b => b.classList.toggle("active", b.dataset.type === "all"));
+currentPark = key;
+buildParkButtons();
+renderPins(true);
+return;
+}
+}
+}
+}
+renderPins(false);
+});
+
+// Initialize
+buildParkButtons();
+renderPins(false);
+</script>
+</body>
+</html>
+
